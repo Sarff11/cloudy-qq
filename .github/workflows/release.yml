@@ -1,0 +1,127 @@
+name: Release
+
+# Pushing a vX.Y.Z tag, or running this manually on main, checks the plugin,
+# builds its ZIP and publishes it as a GitHub release that Cloudy installs from.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Create a draft release for review instead of publishing immediately"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: git diff --exit-code
+      - name: Verify version and tag
+        id: version
+        run: |
+          set -euo pipefail
+          ver="$(jq -r .version package.json)"
+          test "$ver" = "$(jq -r .version plugin.json)"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$ver" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $ver" >&2
+            exit 1
+          fi
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+      - name: Stage release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          cp dist/cloudy-qq-*.zip dist/cloudy-qq-*.zip.sha256 dist/release/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: dist/release/
+      - name: Verify existing tag
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          existing="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}" 2>/dev/null || true)"
+          if [[ -n "$existing" && "$existing" != "$RELEASE_COMMIT" ]]; then
+            echo "Existing tag points to a different commit" >&2
+            exit 1
+          fi
+      - name: Verify archives
+        working-directory: dist/release
+        run: sha256sum --check ./*.sha256
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          DRAFT_INPUT: ${{ github.event.inputs.draft }}
+        run: |
+          set -euo pipefail
+          files=(dist/release/*.zip dist/release/*.sha256)
+          draft=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DRAFT_INPUT" = "true" ]; then
+            draft=true
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            if [ "$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft)" != "true" ]; then
+              echo "Release $RELEASE_TAG is already published" >&2
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            if [ "$draft" = "false" ]; then
+              gh release edit "$RELEASE_TAG" --draft=false --latest
+            fi
+          elif [ "$draft" = "true" ]; then
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --title "QQ 音乐 $RELEASE_TAG" --generate-notes \
+              --target "$RELEASE_COMMIT" --draft
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --title "QQ 音乐 $RELEASE_TAG" --generate-notes \
+              --target "$RELEASE_COMMIT" --latest
+          fi

@@ -22,4 +22,11 @@ pnpm test:live   # 线上公开接口烟雾测试（无需登录）
 
 ## 安装
 
-在 Cloudy 中打开 **设置 › 插件 › 添加插件…**，选择构建目录 `dist/plugin` 或打包生成的 `dist/cloudy-qq-v*.zip` 即可安装。
+在 Cloudy 中打开 **设置 › 插件 › 添加插件…**：
+
+- **在线安装（推荐）**：输入 `Sarff11/cloudy-qq` 即可自动从 GitHub Release 拉取并支持后续一键检查更新。
+- **本地安装**：选择构建目录 `dist/plugin` 或打包生成的 `dist/cloudy-qq-v*.zip`。
+
+## 自动发版
+
+更新 `package.json` 与 `plugin.json` 中的 `version` 后，推送对应标签（例如 `git tag v0.1.1 && git push origin v0.1.1`），GitHub Actions `Release` 工作流会自动执行 `pnpm check`、打包 ZIP 与 SHA-256 校验文件并发布 GitHub Release。
