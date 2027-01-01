@@ -1,0 +1,114 @@
+{
+  "id": "qq",
+  "name": "QQ 音乐",
+  "version": "0.1.0",
+  "minAppVersion": "0.1.20",
+  "main": "index.js",
+  "playback": "stream",
+  "color": "#1db954",
+  "description": "功能完善的 Cloudy QQ 音乐音源插件：QQ/微信/网页登录、绿钻识别、QRC 逐字歌词、无损播放与下载、每日推荐、排行榜、电台漫游、热评与歌曲百科。",
+  "permissions": {
+    "network": [
+      "u.y.qq.com",
+      "u6.y.qq.com",
+      "c.y.qq.com",
+      "c6.y.qq.com",
+      "y.qq.com",
+      "api.tencentmusic.com",
+      "y.gtimg.cn",
+      "qpic.y.qq.com",
+      "pic6.y.qq.com",
+      "p.qpic.cn",
+      "*.qlogo.cn",
+      "*.stream.qqmusic.qq.com",
+      "*.tc.qq.com",
+      "open.weixin.qq.com",
+      "lp.open.weixin.qq.com",
+      "xui.ptlogin2.qq.com",
+      "ssl.ptlogin2.graph.qq.com",
+      "graph.qq.com"
+    ]
+  },
+  "requestHeaders": [
+    {
+      "hosts": ["y.gtimg.cn", "*.stream.qqmusic.qq.com", "*.tc.qq.com"],
+      "kinds": ["image", "audio"],
+      "headers": {
+        "Referer": "https://y.qq.com/",
+        "Origin": "https://y.qq.com",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "hosts": ["qpic.y.qq.com", "pic6.y.qq.com", "p.qpic.cn", "*.qlogo.cn"],
+      "kinds": ["image"],
+      "headers": {
+        "Referer": "https://y.qq.com/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      }
+    }
+  ],
+  "navigation": [
+    { "title": "For You", "builtin": "home", "icon": "home" },
+    { "title": "Personal FM", "builtin": "stations", "icon": "radio" },
+    { "title": "Charts", "page": "charts", "icon": "chart" },
+    { "title": "Playlists", "page": "playlists", "icon": "playlist" }
+  ],
+  "cloudy": {
+    "api": 1,
+    "minVersion": "1.5.5",
+    "signInMethods": [
+      { "id": "qq", "label": "QQ 扫码" },
+      { "id": "wechat", "label": "微信扫码" },
+      { "id": "web", "label": "网页登录" }
+    ],
+    "extensions": {
+      "membership": 1,
+      "discover": 1,
+      "radio": 1,
+      "library": 1,
+      "threads": 1,
+      "songInfo": 1,
+      "social": 1,
+      "download": 1
+    },
+    "qualities": [
+      { "id": "standard", "label": "标准" },
+      { "id": "higher", "label": "较高" },
+      { "id": "exhigh", "label": "极高" },
+      {
+        "id": "lossless",
+        "label": "无损",
+        "needs": { "label": "绿钻", "name": "绿钻豪华版", "color": "#1db954" }
+      },
+      {
+        "id": "hires",
+        "label": "Hi-Res",
+        "needs": { "label": "SVIP", "name": "超级会员", "color": "#ecca90" }
+      }
+    ],
+    "services": ["secrets", "emit"]
+  },
+  "settings": [
+    {
+      "key": "cookie",
+      "label": "Cookie 导入",
+      "help": "可选：粘贴含 uin 与 qqmusic_key/qm_keyst 的 Cookie（立即加密存入系统凭据）",
+      "type": "password"
+    },
+    {
+      "key": "preferOgg",
+      "label": "较高/极高音质优先 Ogg Vorbis",
+      "help": "开启后在较高与极高档位优先尝试明文 Ogg Vorbis 流，失败自动回退 MP3",
+      "type": "boolean",
+      "page": "playback"
+    },
+    {
+      "key": "checkStatus",
+      "label": "账号与服务诊断",
+      "help": "检查当前登录态、刷新凭据与会员信息",
+      "type": "action",
+      "button": "检查状态"
+    }
+  ]
+}
