@@ -332,6 +332,9 @@ export function getSetCookieHeaders(res: Response): string[] {
 
 export function parseSetCookieMap(res: Response, expectedDomain?: string): Record<string, string> {
   const out: Record<string, string> = {};
+  const explicit: Record<string, boolean> = {};
+  const want = expectedDomain ? expectedDomain.replace(/^\./, "").toLowerCase() : "";
+
   for (const header of getSetCookieHeaders(res)) {
     const parts = header.split(";");
     const first = parts[0] ?? "";
@@ -343,17 +346,33 @@ export function parseSetCookieMap(res: Response, expectedDomain?: string): Recor
     let expired = false;
     for (const attr of parts.slice(1)) {
       const [k, ...rest] = attr.trim().split("=");
+      const keyLower = k.toLowerCase();
       const v = rest.join("=").trim();
-      if (k.toLowerCase() === "domain") domain = v.replace(/^\./, "").toLowerCase();
-      if (k.toLowerCase() === "max-age" && Number(v) <= 0) expired = true;
+      if (keyLower === "domain") {
+        domain = v.replace(/^\./, "").toLowerCase();
+      } else if (keyLower === "max-age") {
+        const n = Number(v);
+        if (Number.isFinite(n) && n <= 0) expired = true;
+      } else if (keyLower === "expires") {
+        const ts = Date.parse(v);
+        if (Number.isFinite(ts) && ts <= Date.now()) expired = true;
+      }
     }
-    if (expectedDomain && domain && !expectedDomain.toLowerCase().endsWith(domain)) {
+    if (want && domain && domain !== want && !want.endsWith(`.${domain}`)) {
       continue;
     }
-    if (expired) {
-      delete out[name];
-    } else if (/^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]*$/.test(val)) {
-      out[name] = val;
+    const validValue = val.length > 0 && /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$/.test(val);
+    if (want && domain === want) {
+      explicit[name] = true;
+      if (expired || !validValue) {
+        delete out[name];
+      } else {
+        out[name] = val;
+      }
+    } else if (!explicit[name]) {
+      if (!expired && validValue) {
+        out[name] = val;
+      }
     }
   }
   return out;

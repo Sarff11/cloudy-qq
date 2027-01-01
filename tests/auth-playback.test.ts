@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
+import { parseSetCookieMap } from "../src/http.ts";
 import type { CloudyHost, SignInPrompt } from "../src/types.ts";
 import {
   account,
@@ -262,4 +263,22 @@ test("stream verifies fLaC header and falls back to 320k MP3 when FLAC returns e
   assert.match(s.url, /M8000039MnYb0qxYhV003Qui1q2u1Zho\.mp3/);
   assert.equal(s.gain, -7.6);
   assert.equal(s.peak, 0.94);
+});
+
+test("parseSetCookieMap preserves graph.qq.com cookies when qq.com clears them in the same response", () => {
+  const headers = new Headers();
+  headers.append("Set-Cookie", "p_uin=o123456; PATH=/; DOMAIN=graph.qq.com;");
+  headers.append("Set-Cookie", "p_skey=TEST_PSKEY_XYZ; PATH=/; DOMAIN=graph.qq.com;");
+  headers.append("Set-Cookie", "pt_oauth_token=TEST_OAUTH_TOK; PATH=/; DOMAIN=graph.qq.com;");
+  headers.append(
+    "Set-Cookie",
+    "p_uin=; EXPIRES=Fri, 02-Jan-1970 00:00:00 GMT; PATH=/; DOMAIN=qq.com;",
+  );
+  headers.append("Set-Cookie", "p_skey=; MAX-AGE=0; PATH=/; DOMAIN=qq.com;");
+  headers.append("Set-Cookie", "pt_oauth_token=; PATH=/; DOMAIN=qq.com;");
+  const res = new Response(null, { status: 302, headers });
+  const map = parseSetCookieMap(res, "graph.qq.com");
+  assert.equal(map.p_uin, "o123456");
+  assert.equal(map.p_skey, "TEST_PSKEY_XYZ");
+  assert.equal(map.pt_oauth_token, "TEST_OAUTH_TOK");
 });

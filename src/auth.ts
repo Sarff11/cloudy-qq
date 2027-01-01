@@ -394,7 +394,14 @@ async function signInQQ(signal: AbortSignal | undefined, gen: number): Promise<Q
   const pSkey = gCookies.p_skey || "";
   const ptOAuthToken = gCookies.pt_oauth_token || "";
   if (!pUin || !pSkey || !ptOAuthToken) {
-    throw new Error("QQ 授权缺少必要 Cookie (p_uin/p_skey/pt_oauth_token)");
+    const missing = [
+      !pUin ? "p_uin" : "",
+      !pSkey ? "p_skey" : "",
+      !ptOAuthToken ? "pt_oauth_token" : "",
+    ]
+      .filter(Boolean)
+      .join("/");
+    throw new Error(`QQ 授权缺少必要 Cookie (${missing})`);
   }
   const graphCookie = `p_uin=${pUin}; p_skey=${pSkey}; pt_oauth_token=${ptOAuthToken}`;
 
