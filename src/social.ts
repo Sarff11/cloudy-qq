@@ -1,9 +1,10 @@
 import { fetchProfile } from "./auth.js";
+import { details } from "./catalog.js";
 import { cgi, fail } from "./http.js";
-import { readRecentLog, recent } from "./library.js";
+import { readListenStats, readRecentLog, recent } from "./library.js";
 import { normalizeImageUrl } from "./models.js";
 import { keepAliveSession, readCachedProfile } from "./session.js";
-import type { CallArg, EventPage, ListenTotal, Play, Ranked, User } from "./types.js";
+import type { CallArg, ListenTotal, Play, Ranked, User } from "./types.js";
 
 type AnyRec = Record<string, unknown>;
 
@@ -76,14 +77,35 @@ export async function plays({ limit = 50, signal }: CallArg<{ limit?: number }> 
   return out;
 }
 
-export async function ranking(): Promise<Ranked[]> {
-  return [];
+export async function ranking({ user: userId, signal }: CallArg<{ user?: string }> = {}): Promise<
+  Ranked[]
+> {
+  const stats = readListenStats(userId);
+  const top = Object.entries(stats.counts)
+    .filter(([, entry]) => entry.count > 0)
+    .sort((a, b) => b[1].count - a[1].count || b[1].lastAt - a[1].lastAt)
+    .slice(0, 50);
+  if (top.length === 0) return [];
+  const tracks = await details({ ids: top.map(([id]) => id), signal });
+  const byId = new Map(tracks.map((t) => [t.id, t]));
+  const maxCount = top[0][1].count || 1;
+  const out: Ranked[] = [];
+  for (const [id, entry] of top) {
+    const track = byId.get(id);
+    if (!track) continue;
+    out.push({
+      track,
+      plays: entry.count,
+      score: Math.max(1, Math.round((entry.count / maxCount) * 100)),
+    });
+  }
+  return out;
 }
 
-export async function listenTotal(): Promise<ListenTotal> {
-  return { songs: readRecentLog().length, days: 0 };
-}
-
-export async function events(): Promise<EventPage> {
-  return { events: [], last: 0, more: false };
+export async function listenTotal({
+  user: userId,
+}: CallArg<{ user?: string }> = {}): Promise<ListenTotal> {
+  const stats = readListenStats(userId);
+  const songs = Object.keys(stats.counts).length || readRecentLog().length;
+  return { songs, days: stats.days.length };
 }

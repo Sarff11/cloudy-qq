@@ -18,6 +18,7 @@ import {
   orderStreamHosts,
   qualityLadder,
   stream,
+  verifyPlainHeader,
 } from "../src/playback.ts";
 import { parseCookieToSession, readSession } from "../src/session.ts";
 
@@ -281,4 +282,58 @@ test("parseSetCookieMap preserves graph.qq.com cookies when qq.com clears them i
   assert.equal(map.p_uin, "o123456");
   assert.equal(map.p_skey, "TEST_PSKEY_XYZ");
   assert.equal(map.pt_oauth_token, "TEST_OAUTH_TOK");
+});
+
+test("verifyPlainHeader stops after first 4 bytes when CDN ignores Range and refuses unbounded non-streaming bodies", async () => {
+  let chunksPulled = 0;
+  let canceled = false;
+  globalThis.fetch = (async () => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksPulled++;
+        if (chunksPulled === 1) {
+          controller.enqueue(new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0x00, 0x00]));
+        } else if (chunksPulled < 100) {
+          controller.enqueue(new Uint8Array(65536));
+        } else {
+          controller.close();
+        }
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    return new Response(body, {
+      status: 200,
+      headers: { "Content-Length": "6553600" },
+    });
+  }) as typeof fetch;
+
+  const ok = await verifyPlainHeader("https://isure.stream.qqmusic.qq.com/F000TEST.flac", "flac");
+  assert.equal(ok, true);
+  assert.ok(
+    chunksPulled <= 2,
+    `expected stream to stop immediately, pulled ${chunksPulled} chunks`,
+  );
+  assert.equal(canceled, true, "must cancel stream immediately");
+
+  // Non-streaming runtime fallback: huge Content-Length on 200 OK must NOT call arrayBuffer().
+  let arrayBufferCalled = false;
+  globalThis.fetch = (async () =>
+    ({
+      status: 200,
+      body: null,
+      headers: new Headers({ "Content-Length": "45000000" }),
+      arrayBuffer: async () => {
+        arrayBufferCalled = true;
+        throw new Error("should never buffer a 45 MB response");
+      },
+    }) as unknown as Response) as typeof fetch;
+
+  const rejected = await verifyPlainHeader(
+    "https://isure.stream.qqmusic.qq.com/F000HUGE.flac",
+    "flac",
+  );
+  assert.equal(rejected, false);
+  assert.equal(arrayBufferCalled, false);
 });

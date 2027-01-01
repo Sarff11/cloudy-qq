@@ -15,6 +15,38 @@ import type {
 type AnyRec = Record<string, unknown>;
 
 const STYLE_PREF_KEY = "qq.style_pref.v1";
+const HISTORY_DAILY_KEY = "qq.history_daily.v1";
+const MAX_HISTORY_DAYS = 14;
+const MAX_HISTORY_TRACKS = 50;
+
+function chinaDateString(tsMs = Date.now()): string {
+  return new Date(tsMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function readDailyHistoryMap(uid: string): Record<string, Track[]> {
+  if (!uid || typeof host === "undefined" || !host.storage) return {};
+  const raw = host.storage.get(HISTORY_DAILY_KEY);
+  if (!raw || typeof raw !== "object") return {};
+  const bucket = (raw as Record<string, unknown>)[uid];
+  if (!bucket || typeof bucket !== "object") return {};
+  return { ...(bucket as Record<string, Track[]>) };
+}
+
+function saveDailySnapshot(uid: string, tracks: Track[]): void {
+  if (!uid || tracks.length === 0 || typeof host === "undefined" || !host.storage) return;
+  const raw = host.storage.get(HISTORY_DAILY_KEY);
+  const all: Record<string, Record<string, Track[]>> = raw && typeof raw === "object"
+    ? { ...(raw as Record<string, Record<string, Track[]>>) }
+    : {};
+  const map = readDailyHistoryMap(uid);
+  const today = chinaDateString();
+  map[today] = tracks.slice(0, MAX_HISTORY_TRACKS);
+  const sortedDates = Object.keys(map).sort().reverse().slice(0, MAX_HISTORY_DAYS);
+  const trimmed: Record<string, Track[]> = {};
+  for (const d of sortedDates) trimmed[d] = map[d];
+  all[uid] = trimmed;
+  host.storage.set(HISTORY_DAILY_KEY, all);
+}
 
 interface RecommendCard {
   type?: number;
@@ -81,7 +113,10 @@ export async function daily({ signal }: CallArg = {}): Promise<Track[]> {
     const tracks = Array.isArray(data.songlist)
       ? data.songlist.map(toTrack).filter((t) => t.id)
       : [];
-    if (tracks.length > 0) return tracks;
+    if (tracks.length > 0) {
+      saveDailySnapshot(session.musicid, tracks);
+      return tracks;
+    }
   }
 
   // Fallback to personalized radio tracks when QQ daily card has not rolled over yet
@@ -91,7 +126,11 @@ export async function daily({ signal }: CallArg = {}): Promise<Track[]> {
     { id: 99, firstplay: 1, num: 30 },
     { session, signal },
   );
-  return Array.isArray(radio.tracks) ? radio.tracks.map(toTrack).filter((t) => t.id) : [];
+  const fallbackTracks = Array.isArray(radio.tracks)
+    ? radio.tracks.map(toTrack).filter((t) => t.id)
+    : [];
+  if (fallbackTracks.length > 0) saveDailySnapshot(session.musicid, fallbackTracks);
+  return fallbackTracks;
 }
 
 export async function dislike({ signal }: CallArg<{ id: string }>): Promise<Track | null> {
@@ -111,12 +150,27 @@ export async function dislike({ signal }: CallArg<{ id: string }>): Promise<Trac
   }
 }
 
-export async function historyDates(): Promise<HistoryDays> {
-  return { dates: [], note: "QQ 音乐暂不提供历史日推回溯" };
+export async function historyDates({ signal }: CallArg = {}): Promise<HistoryDays> {
+  const session = await keepAliveSession(signal);
+  if (!session) return { dates: [], note: "请先登录 QQ 音乐" };
+  const map = readDailyHistoryMap(session.musicid);
+  const dates = Object.keys(map).sort().reverse();
+  return {
+    dates,
+    note:
+      dates.length > 0
+        ? `保留最近 ${MAX_HISTORY_DAYS} 天在本机拉取过的 QQ 音乐每日推荐`
+        : "打开过每日推荐后，将自动保留最近 14 天的历史日推记录",
+  };
 }
 
-export async function historyDaily(): Promise<Track[]> {
-  return [];
+export async function historyDaily({ date, signal }: CallArg<{ date: string }>): Promise<Track[]> {
+  const session = await keepAliveSession(signal);
+  if (!session) return [];
+  const key = String(date || "").trim();
+  if (!key) return [];
+  const map = readDailyHistoryMap(session.musicid);
+  return Array.isArray(map[key]) ? map[key] : [];
 }
 
 export async function featured({ limit = 30, signal }: CallArg<{ limit?: number }> = {}): Promise<

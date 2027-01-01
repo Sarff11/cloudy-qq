@@ -1,8 +1,8 @@
 import { ensureEncryptUin } from "./auth.js";
 import { fetchChartPlaylist, fetchOwnedPlaylist, fetchPublicPlaylist } from "./catalog.js";
-import { cgi, fail, musicu } from "./http.js";
+import { assertWriteSuccess, cgi, fail, musicu } from "./http.js";
 import { toAlbum, toArtist, toPlaylist, toTrack } from "./models.js";
-import { keepAliveSession } from "./session.js";
+import { keepAliveSession, readSession } from "./session.js";
 import type {
   AlbumList,
   Artist,
@@ -17,7 +17,11 @@ import type {
 type AnyRec = Record<string, unknown>;
 
 const RECENT_STORAGE_KEY = "qq.recent.v1";
+const LISTEN_STATS_KEY = "qq.listen_stats.v1";
 const MAX_RECENT = 100;
+const MAX_STATS_TRACKS = 500;
+const MAX_STATS_DAYS = 365;
+const PLAYLIST_MUTATE_BATCH_SIZE = 100;
 
 async function requireSession(signal?: AbortSignal): Promise<QQSession> {
   const s = await keepAliveSession(signal);
@@ -299,9 +303,7 @@ export async function like({
     { dirId: 201, v_songInfo: [{ songId, songType: 0 }] },
     { session, signal, android: true },
   );
-  if (data.retCode !== 0) {
-    fail("refused", on ? "喜欢歌曲失败" : "取消喜欢失败");
-  }
+  assertWriteSuccess(data, on ? "喜欢歌曲" : "取消喜欢", { requireRetCodeZero: true });
 }
 
 export async function createPlaylist({
@@ -319,7 +321,8 @@ export async function createPlaylist({
     { dirName: trimmed },
     { session, signal, android: true },
   );
-  if (data.retCode !== 0 || !data.result?.tid) {
+  assertWriteSuccess(data, "创建歌单", { requireRetCodeZero: true });
+  if (!data.result?.tid) {
     fail("refused", "创建歌单失败");
   }
   return {
@@ -370,7 +373,7 @@ export async function renamePlaylist({
     },
     { session, signal, android: true },
   );
-  if (write.retCode !== 0) fail("refused", "重命名歌单失败");
+  assertWriteSuccess(write, "重命名歌单", { requireRetCodeZero: true });
 }
 
 export async function deletePlaylist({ id, signal }: CallArg<{ id: string }>): Promise<void> {
@@ -382,7 +385,7 @@ export async function deletePlaylist({ id, signal }: CallArg<{ id: string }>): P
     { dirId: owned.dirId },
     { session, signal, android: true },
   );
-  if (write.retCode !== 0) fail("refused", "删除歌单失败");
+  assertWriteSuccess(write, "删除歌单", { requireRetCodeZero: true });
 }
 
 async function mutatePlaylistTracks(
@@ -394,23 +397,29 @@ async function mutatePlaylistTracks(
 ): Promise<void> {
   const session = await requireSession(signal);
   if (!Array.isArray(trackIds) || trackIds.length === 0) return;
+  const cleaned = trackIds.map((mid) => validMid(mid));
   const owned = await resolveOwnedEditable(id, session, signal);
-  const numericIds = await Promise.all(
-    trackIds
-      .slice(0, 100)
-      .map((mid) => resolveSongNumericId(validMid(mid), extras?.[mid], session, signal)),
-  );
-  const write = await musicu<{ retCode?: number }>(
-    "music.musicasset.PlaylistDetailWrite",
-    add ? "AddSonglist" : "DelSonglist",
-    {
-      dirId: owned.dirId,
-      v_songInfo: numericIds.map((songId) => ({ songId, songType: 0 })),
-    },
-    { session, signal, android: true },
-  );
-  if (write.retCode !== 0) {
-    fail("refused", add ? "添加歌曲到歌单失败" : "从歌单移除歌曲失败");
+  const totalBatches = Math.ceil(cleaned.length / PLAYLIST_MUTATE_BATCH_SIZE);
+  const actionBase = add ? "添加歌曲到歌单" : "从歌单移除歌曲";
+
+  for (let i = 0; i < cleaned.length; i += PLAYLIST_MUTATE_BATCH_SIZE) {
+    const batchIndex = Math.floor(i / PLAYLIST_MUTATE_BATCH_SIZE) + 1;
+    const batch = cleaned.slice(i, i + PLAYLIST_MUTATE_BATCH_SIZE);
+    const numericIds = await Promise.all(
+      batch.map((mid) => resolveSongNumericId(mid, extras?.[mid], session, signal)),
+    );
+    const write = await musicu<{ retCode?: number }>(
+      "music.musicasset.PlaylistDetailWrite",
+      add ? "AddSonglist" : "DelSonglist",
+      {
+        dirId: owned.dirId,
+        v_songInfo: numericIds.map((songId) => ({ songId, songType: 0 })),
+      },
+      { session, signal, android: true },
+    );
+    const label =
+      totalBatches > 1 ? `第 ${batchIndex}/${totalBatches} 批${actionBase}` : actionBase;
+    assertWriteSuccess(write, label, { requireRetCodeZero: true });
   }
 }
 
@@ -453,9 +462,7 @@ export async function savePlaylist({
     { v_tid: [tid] },
     { session, signal, android: true },
   );
-  if (data.retCode !== undefined && data.retCode !== 0) {
-    fail("refused", on ? "收藏歌单失败" : "取消收藏歌单失败");
-  }
+  assertWriteSuccess(data, on ? "收藏歌单" : "取消收藏歌单");
 }
 
 export async function savedAlbums({
@@ -488,6 +495,7 @@ export async function saveAlbum({
     { uin: session.musicid, v_albumMid: [albumMid] },
     { session, signal, android: true },
   );
+  assertWriteSuccess(data, on ? "收藏专辑" : "取消收藏专辑");
   if (
     data.result !== 0 ||
     (Array.isArray(data.v_failedAlbumMid) && data.v_failedAlbumMid.length > 0)
@@ -503,12 +511,19 @@ export async function followArtist({
 }: CallArg<{ id: string; on: boolean }>): Promise<void> {
   const session = await requireSession(signal);
   const singerMid = validMid(id);
-  await musicu(
+  const data = await musicu<{
+    retCode?: number;
+    retcode?: number;
+    result?: number;
+    code?: number;
+    msg?: string;
+  }>(
     "music.userFollow.FollowServer",
     on ? "FollowSinger" : "UnFollowSinger",
     { singerMid, singer_mid: singerMid },
     { session, signal, android: true },
   );
+  assertWriteSuccess(data, on ? "关注歌手" : "取消关注歌手");
 }
 
 export async function followedArtists({ signal }: CallArg = {}): Promise<Artist[]> {
@@ -540,14 +555,66 @@ export function readRecentLog(): StoredRecentItem[] {
   return Array.isArray(raw) ? (raw as StoredRecentItem[]) : [];
 }
 
+export interface StoredListenStats {
+  counts: Record<string, { count: number; lastAt: number }>;
+  days: string[];
+}
+
+function statsBucketKey(userId?: string): string {
+  const uid = String(userId || readSession()?.musicid || "anon").trim();
+  return uid || "anon";
+}
+
+function localDayString(tsMs: number): string {
+  const d = new Date(tsMs + 8 * 3600 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
+export function readListenStats(userId?: string): StoredListenStats {
+  if (typeof host === "undefined" || !host.storage) return { counts: {}, days: [] };
+  const raw = host.storage.get(LISTEN_STATS_KEY);
+  if (!raw || typeof raw !== "object") return { counts: {}, days: [] };
+  const bucket = (raw as Record<string, unknown>)[statsBucketKey(userId)];
+  if (!bucket || typeof bucket !== "object") return { counts: {}, days: [] };
+  const b = bucket as Partial<StoredListenStats>;
+  return {
+    counts: b.counts && typeof b.counts === "object" ? { ...b.counts } : {},
+    days: Array.isArray(b.days) ? b.days.filter((d): d is string => typeof d === "string") : [],
+  };
+}
+
+function recordListenStat(id: string, at: number): void {
+  if (typeof host === "undefined" || !host.storage) return;
+  const key = statsBucketKey();
+  const raw = host.storage.get(LISTEN_STATS_KEY);
+  const all: Record<string, StoredListenStats> =
+    raw && typeof raw === "object" ? { ...(raw as Record<string, StoredListenStats>) } : {};
+  const stats = readListenStats(key);
+  const prev = stats.counts[id];
+  stats.counts[id] = { count: (prev?.count || 0) + 1, lastAt: at };
+  const entries = Object.entries(stats.counts);
+  if (entries.length > MAX_STATS_TRACKS) {
+    entries.sort((a, b) => b[1].count - a[1].count || b[1].lastAt - a[1].lastAt);
+    stats.counts = Object.fromEntries(entries.slice(0, MAX_STATS_TRACKS));
+  }
+  const day = localDayString(at);
+  if (!stats.days.includes(day)) {
+    stats.days = [day, ...stats.days].slice(0, MAX_STATS_DAYS);
+  }
+  all[key] = stats;
+  host.storage.set(LISTEN_STATS_KEY, all);
+}
+
 export async function played({
   id,
   extra,
 }: CallArg<{ id: string; extra?: QQTrackExtra }>): Promise<void> {
   if (!id || typeof host === "undefined" || !host.storage) return;
+  const now = Date.now();
   const list = readRecentLog().filter((item) => item.id !== id);
-  list.unshift({ id, at: Date.now(), ...(extra ? { extra } : {}) });
+  list.unshift({ id, at: now, ...(extra ? { extra } : {}) });
   host.storage.set(RECENT_STORAGE_KEY, list.slice(0, MAX_RECENT));
+  recordListenStat(id, now);
 }
 
 export async function recent({ signal }: CallArg = {}): Promise<Track[]> {

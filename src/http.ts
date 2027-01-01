@@ -174,6 +174,37 @@ export async function musicu<T = Record<string, unknown>>(
   return body.req_0.data;
 }
 
+export function assertWriteSuccess(
+  data: unknown,
+  actionLabel: string,
+  options: { requireRetCodeZero?: boolean } = {},
+): void {
+  if (!data || typeof data !== "object") {
+    fail("refused", `${actionLabel}失败`);
+  }
+  const rec = data as Record<string, unknown>;
+  const serverMsg = [rec.msg, rec.errMsg, rec.errmsg, rec.message, rec.retMsg]
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .find(Boolean);
+  const suffix = serverMsg ? `：${serverMsg}` : "";
+
+  if (options.requireRetCodeZero && rec.retCode !== 0) {
+    fail("refused", `${actionLabel}失败${suffix}`);
+  }
+  for (const key of ["retCode", "retcode", "code", "errCode", "errcode"] as const) {
+    const val = rec[key];
+    if (typeof val === "number" && val !== 0) {
+      fail("refused", `${actionLabel}失败 (${key}=${val})${suffix}`);
+    }
+  }
+  if (typeof rec.result === "number" && rec.result !== 0) {
+    fail("refused", `${actionLabel}失败 (result=${rec.result})${suffix}`);
+  }
+  if (typeof rec.status === "number" && rec.status < 0) {
+    fail("refused", `${actionLabel}失败 (status=${rec.status})${suffix}`);
+  }
+}
+
 export async function musicuSignedGet<T = Record<string, unknown>>(
   module: string,
   method: string,

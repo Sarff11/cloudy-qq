@@ -145,7 +145,40 @@ export function orderStreamHosts(rawSips: unknown, avoid?: string[]): string[] {
   return [...preferred, ...fallback];
 }
 
-async function verifyPlainHeader(
+const MAX_HEADER_PROBE_BYTES = 65536;
+
+async function readFirstBytes(res: Response, want: number): Promise<Uint8Array> {
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const out = new Uint8Array(want);
+    let offset = 0;
+    try {
+      while (offset < want) {
+        const { value, done } = await reader.read();
+        if (done || !value) break;
+        const take = Math.min(want - offset, value.byteLength);
+        out.set(value.subarray(0, take), offset);
+        offset += take;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+    return out.subarray(0, offset);
+  }
+  const rawLength = res.headers.get("content-length");
+  const contentLength = rawLength !== null ? Number(rawLength) : NaN;
+  if (
+    (res.status === 200 &&
+      (!Number.isFinite(contentLength) || contentLength > MAX_HEADER_PROBE_BYTES)) ||
+    (Number.isFinite(contentLength) && contentLength > MAX_HEADER_PROBE_BYTES)
+  ) {
+    return new Uint8Array(0);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  return bytes.subarray(0, Math.min(want, bytes.length));
+}
+
+export async function verifyPlainHeader(
   url: string,
   expectedType: "flac" | "ogg",
   signal?: AbortSignal,
@@ -157,7 +190,7 @@ async function verifyPlainHeader(
       signal,
     });
     if (res.status !== 200 && res.status !== 206) return false;
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    const bytes = await readFirstBytes(res, 4);
     if (bytes.length < 4) return false;
     if (expectedType === "flac") {
       // "fLaC"

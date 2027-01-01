@@ -1,4 +1,4 @@
-import { fail, musicu } from "./http.js";
+import { assertWriteSuccess, fail, musicu } from "./http.js";
 import { toComment } from "./models.js";
 import { keepAliveSession } from "./session.js";
 import type { CallArg, Comment, CommentPage, Counts } from "./types.js";
@@ -207,7 +207,13 @@ export async function threadLike({
   const session = await keepAliveSession(signal);
   if (!session) fail("signIn", "请先登录 QQ 音乐");
   const { bizType, bizId } = parseThread(thread);
-  await musicu(
+  const data = await musicu<{
+    retCode?: number;
+    retcode?: number;
+    result?: number;
+    code?: number;
+    msg?: string;
+  }>(
     "music.globalComment.CommentWrite",
     "DoLikeComment",
     {
@@ -218,6 +224,7 @@ export async function threadLike({
     },
     { session, signal, android: true },
   );
+  assertWriteSuccess(data, on ? "点赞评论" : "取消点赞评论");
 }
 
 export async function threadPost({
@@ -230,7 +237,14 @@ export async function threadPost({
   const content = String(text || "").trim();
   if (!content) fail("refused", "评论内容不能为空");
   const { bizType, bizId } = parseThread(thread);
-  const data = await musicu<{ CmId?: string }>(
+  const data = await musicu<{
+    CmId?: string;
+    retCode?: number;
+    retcode?: number;
+    result?: number;
+    code?: number;
+    msg?: string;
+  }>(
     "music.globalComment.CommentWrite",
     "DoAddComment",
     {
@@ -242,6 +256,7 @@ export async function threadPost({
     },
     { session, signal, android: true },
   );
+  assertWriteSuccess(data, "发布评论");
   return {
     id: String(data.CmId || `local-${Date.now()}`),
     author: session.nick || `QQ ${session.musicid}`,
@@ -261,7 +276,13 @@ export async function threadDelete({
   const session = await keepAliveSession(signal);
   if (!session) fail("signIn", "请先登录 QQ 音乐");
   const { bizType, bizId } = parseThread(thread);
-  await musicu(
+  const data = await musicu<{
+    retCode?: number;
+    retcode?: number;
+    result?: number;
+    code?: number;
+    msg?: string;
+  }>(
     "music.globalComment.CommentWrite",
     "DoDelComment",
     {
@@ -271,6 +292,7 @@ export async function threadDelete({
     },
     { session, signal, android: true },
   );
+  assertWriteSuccess(data, "删除评论");
 }
 
 // Base mygo-music comment exports

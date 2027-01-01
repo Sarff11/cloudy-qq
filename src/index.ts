@@ -51,8 +51,8 @@ import { lyrics } from "./lyrics.js";
 import { downloadStream, stream } from "./playback.js";
 import { fm, heartMode, stationNext, stations, style, trash } from "./radio.js";
 import { search, suggest, suggestions } from "./search.js";
-import { events, listenTotal, plays, ranking, user } from "./social.js";
-import { artistIntro, choruses, redCount, tags, wiki } from "./songinfo.js";
+import { listenTotal, plays, ranking, user } from "./social.js";
+import { artistIntro, redCount, tags, wiki } from "./songinfo.js";
 
 // Base mygo-music & Cloudy Source contract exports
 export {
@@ -136,7 +136,6 @@ export const cloudy = {
     counts: threadCounts,
   },
   songInfo: {
-    choruses,
     wiki,
     tags,
     redCount,
@@ -144,7 +143,6 @@ export const cloudy = {
   },
   social: {
     user,
-    events,
     ranking,
     listenTotal,
     plays,

@@ -3,7 +3,6 @@ import { normalizeImageUrl, toAlbum, toArtist, toTrack } from "./models.js";
 import type {
   ArtistIntro,
   CallArg,
-  Chorus,
   IntroSection,
   RedCount,
   SongWiki,
@@ -214,8 +213,4 @@ export async function artistIntro({ id, signal }: CallArg<{ id: string }>): Prom
     if (signal?.aborted) throw err;
     return {};
   }
-}
-
-export async function choruses(): Promise<Record<string, Chorus>> {
-  return {};
 }

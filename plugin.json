@@ -1,7 +1,7 @@
 {
   "id": "qq",
   "name": "QQ 音乐",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "0.1.20",
   "main": "index.js",
   "playback": "stream",
@@ -79,12 +79,22 @@
       {
         "id": "lossless",
         "label": "无损",
-        "needs": { "label": "绿钻", "name": "绿钻豪华版", "color": "#1db954" }
+        "needs": {
+          "label": "绿钻",
+          "name": "绿钻豪华版",
+          "color": "#1db954",
+          "plans": ["vip", "svip"]
+        }
       },
       {
         "id": "hires",
         "label": "Hi-Res",
-        "needs": { "label": "SVIP", "name": "超级会员", "color": "#ecca90" }
+        "needs": {
+          "label": "SVIP",
+          "name": "超级会员",
+          "color": "#ecca90",
+          "plans": ["svip"]
+        }
       }
     ],
     "services": ["secrets", "emit"]
